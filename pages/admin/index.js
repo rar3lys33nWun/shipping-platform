@@ -16,6 +16,8 @@ export default function AdminDashboard() {
   const [weightKg, setWeightKg] = useState('');
   const [initialLocation, setInitialLocation] = useState('');
   const [initialDateTime, setInitialDateTime] = useState('');
+  const [initialFile, setInitialFile] = useState(null);
+  const [uploadingCreate, setUploadingCreate] = useState(false);
   const [createMsg, setCreateMsg] = useState('');
 
   // Update Shipment State
@@ -24,6 +26,8 @@ export default function AdminDashboard() {
   const [locationCityState, setLocationCityState] = useState('');
   const [description, setDescription] = useState('');
   const [customDateTime, setCustomDateTime] = useState('');
+  const [updateFile, setUpdateFile] = useState(null);
+  const [uploadingUpdate, setUploadingUpdate] = useState(false);
   const [updateMsg, setUpdateMsg] = useState('');
 
   useEffect(() => {
@@ -57,115 +61,156 @@ export default function AdminDashboard() {
     return `SHP-${randomDigits}`;
   };
 
+  // Helper to upload image/video to Supabase Storage
+  const uploadMediaFile = async (file, trackingNumber) => {
+    if (!file) return null;
+
+    const fileExt = file.name.split('.').pop();
+    const fileName = `${trackingNumber}-${Date.now()}.${fileExt}`;
+
+    const { error: uploadError } = await supabase.storage
+      .from('shipment-media')
+      .upload(fileName, file);
+
+    if (uploadError) {
+      throw new Error(`Media upload failed: ${uploadError.message}`);
+    }
+
+    const { data } = supabase.storage
+      .from('shipment-media')
+      .getPublicUrl(fileName);
+
+    return data.publicUrl;
+  };
+
   const handleCreateShipment = async (e) => {
     e.preventDefault();
     setCreateMsg('');
+    setUploadingCreate(true);
     const trackingNumber = generateTrackingNumber();
 
-    const shipmentPayload = {
-      tracking_number: trackingNumber,
-      sender_name: senderName,
-      recipient_name: recipientName,
-      recipient_address: recipientAddress,
-      weight_kg: parseFloat(weightKg),
-      status: 'label_created',
-    };
+    try {
+      const mediaUrl = await uploadMediaFile(initialFile, trackingNumber);
 
-    if (initialDateTime) {
-      shipmentPayload.created_at = new Date(initialDateTime).toISOString();
+      const shipmentPayload = {
+        tracking_number: trackingNumber,
+        sender_name: senderName,
+        recipient_name: recipientName,
+        recipient_address: recipientAddress,
+        weight_kg: parseFloat(weightKg),
+        status: 'label_created',
+        media_url: mediaUrl,
+      };
+
+      if (initialDateTime) {
+        shipmentPayload.created_at = new Date(initialDateTime).toISOString();
+      }
+
+      const { data, error } = await supabase
+        .from('shipments')
+        .insert([shipmentPayload])
+        .select()
+        .single();
+
+      if (error) throw new Error(error.message);
+
+      const historyPayload = {
+        shipment_id: data.id,
+        location_city_state: initialLocation || 'Origin Facility',
+        status_update: 'label_created',
+        description: 'Shipping label created and shipment registered in system.',
+        media_url: mediaUrl,
+      };
+
+      if (initialDateTime) {
+        historyPayload.timestamp = new Date(initialDateTime).toISOString();
+      }
+
+      await supabase.from('tracking_history').insert([historyPayload]);
+
+      setCreateMsg(`Success! Created shipment with Tracking Number: ${trackingNumber}`);
+      setSenderName('');
+      setRecipientName('');
+      setRecipientAddress('');
+      setWeightKg('');
+      setInitialLocation('');
+      setInitialDateTime('');
+      setInitialFile(null);
+      e.target.reset();
+    } catch (err) {
+      setCreateMsg(`Error: ${err.message}`);
+    } finally {
+      setUploadingCreate(false);
     }
-
-    const { data, error } = await supabase
-      .from('shipments')
-      .insert([shipmentPayload])
-      .select()
-      .single();
-
-    if (error) {
-      setCreateMsg(`Error: ${error.message}`);
-      return;
-    }
-
-    const historyPayload = {
-      shipment_id: data.id,
-      location_city_state: initialLocation || 'Origin Facility',
-      status_update: 'label_created',
-      description: 'Shipping label created and shipment registered in system.',
-    };
-
-    if (initialDateTime) {
-      historyPayload.timestamp = new Date(initialDateTime).toISOString();
-    }
-
-    await supabase.from('tracking_history').insert([historyPayload]);
-
-    setCreateMsg(`Success! Created shipment with Tracking Number: ${trackingNumber}`);
-    setSenderName('');
-    setRecipientName('');
-    setRecipientAddress('');
-    setWeightKg('');
-    setInitialLocation('');
-    setInitialDateTime('');
   };
 
   const handleUpdateTracking = async (e) => {
     e.preventDefault();
     setUpdateMsg('');
+    setUploadingUpdate(true);
 
-    const { data: shipment, error: findError } = await supabase
-      .from('shipments')
-      .select('id')
-      .eq('tracking_number', updateTrackingNum.trim().toUpperCase())
-      .single();
+    try {
+      const cleanTracking = updateTrackingNum.trim().toUpperCase();
 
-    if (findError || !shipment) {
-      setUpdateMsg('Error: Tracking number not found.');
-      return;
+      const { data: shipment, error: findError } = await supabase
+        .from('shipments')
+        .select('id')
+        .eq('tracking_number', cleanTracking)
+        .single();
+
+      if (findError || !shipment) {
+        throw new Error('Tracking number not found.');
+      }
+
+      const mediaUrl = await uploadMediaFile(updateFile, cleanTracking);
+
+      const { error: updateError } = await supabase
+        .from('shipments')
+        .update({ status: newStatus })
+        .eq('id', shipment.id);
+
+      if (updateError) {
+        throw new Error(`Error updating status: ${updateError.message}`);
+      }
+
+      const historyPayload = {
+        shipment_id: shipment.id,
+        location_city_state: locationCityState,
+        status_update: newStatus,
+        description: description,
+        media_url: mediaUrl,
+      };
+
+      if (customDateTime) {
+        historyPayload.timestamp = new Date(customDateTime).toISOString();
+      }
+
+      const { error: historyError } = await supabase
+        .from('tracking_history')
+        .insert([historyPayload]);
+
+      if (historyError) {
+        throw new Error(`Status updated, but failed to log history: ${historyError.message}`);
+      }
+
+      setUpdateMsg(`Tracking updated for ${cleanTracking}!`);
+      setUpdateTrackingNum('');
+      setLocationCityState('');
+      setDescription('');
+      setCustomDateTime('');
+      setUpdateFile(null);
+      e.target.reset();
+    } catch (err) {
+      setUpdateMsg(`Error: ${err.message}`);
+    } finally {
+      setUploadingUpdate(false);
     }
-
-    const { error: updateError } = await supabase
-      .from('shipments')
-      .update({ status: newStatus })
-      .eq('id', shipment.id);
-
-    if (updateError) {
-      setUpdateMsg(`Error updating status: ${updateError.message}`);
-      return;
-    }
-
-    const historyPayload = {
-      shipment_id: shipment.id,
-      location_city_state: locationCityState,
-      status_update: newStatus,
-      description: description,
-    };
-
-    // Apply custom date and time if selected by admin
-    if (customDateTime) {
-      historyPayload.timestamp = new Date(customDateTime).toISOString();
-    }
-
-    const { error: historyError } = await supabase
-      .from('tracking_history')
-      .insert([historyPayload]);
-
-    if (historyError) {
-      setUpdateMsg(`Status updated, but failed to log history: ${historyError.message}`);
-      return;
-    }
-
-    setUpdateMsg(`Tracking updated for ${updateTrackingNum.toUpperCase()}!`);
-    setUpdateTrackingNum('');
-    setLocationCityState('');
-    setDescription('');
-    setCustomDateTime('');
   };
 
   if (authLoading) {
     return <div className="card"><p>Checking admin session...</p></div>;
   }
 
-  // Show Login Form if not authenticated
   if (!session) {
     return (
       <div className="card" style={{ maxWidth: '420px', margin: '2rem auto' }}>
@@ -196,7 +241,6 @@ export default function AdminDashboard() {
     );
   }
 
-  // Authenticated Admin Dashboard
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
@@ -227,7 +271,15 @@ export default function AdminDashboard() {
           </div>
           <div className="form-group">
             <label>Origin Hub (City, State)</label>
-            <input placeholder="e.g., Benin City, ED" value={initialLocation} onChange={(e) => setInitialLocation(e.target.value)} required />
+            <input placeholder="e.g., Lagos, LA" value={initialLocation} onChange={(e) => setInitialLocation(e.target.value)} required />
+          </div>
+          <div className="form-group">
+            <label>Package Photo or Video Before Shipment (Optional)</label>
+            <input
+              type="file"
+              accept="image/*,video/*"
+              onChange={(e) => setInitialFile(e.target.files[0] || null)}
+            />
           </div>
           <div className="form-group">
             <label>Custom Date & Time (Optional — defaults to now)</label>
@@ -237,50 +289,12 @@ export default function AdminDashboard() {
               onChange={(e) => setInitialDateTime(e.target.value)}
             />
           </div>
-          <button type="submit">Generate Label & Tracking ID</button>
+          <button type="submit" disabled={uploadingCreate}>
+            {uploadingCreate ? 'Uploading & Creating...' : 'Generate Label & Tracking ID'}
+          </button>
         </form>
         {createMsg && <div className={createMsg.startsWith('Error') ? 'error' : 'success'}>{createMsg}</div>}
       </div>
 
       <div className="card">
         <h2>Post Tracking Update</h2>
-        <form onSubmit={handleUpdateTracking}>
-          <div className="form-group">
-            <label>Tracking Number</label>
-            <input placeholder="e.g., SHP-849201" value={updateTrackingNum} onChange={(e) => setUpdateTrackingNum(e.target.value)} required />
-          </div>
-          <div className="form-group">
-            <label>New Status</label>
-            <select value={newStatus} onChange={(e) => setNewStatus(e.target.value)}>
-              <option value="label_created">Label Created</option>
-              <option value="picked_up">Picked Up</option>
-              <option value="in_transit">In Transit</option>
-              <option value="out_for_delivery">Out for Delivery</option>
-              <option value="delivered">Delivered</option>
-              <option value="exception">Exception</option>
-<option value="returned">Returned to Sender</option>
-            </select>
-          </div>
-          <div className="form-group">
-            <label>Current Location (City, State)</label>
-            <input placeholder="e.g., Lagos, LA" value={locationCityState} onChange={(e) => setLocationCityState(e.target.value)} required />
-          </div>
-          <div className="form-group">
-            <label>Scan Description</label>
-            <input placeholder="e.g., Departed sorting facility" value={description} onChange={(e) => setDescription(e.target.value)} required />
-          </div>
-          <div className="form-group">
-            <label>Custom Date & Time (Optional — defaults to now)</label>
-            <input
-              type="datetime-local"
-              value={customDateTime}
-              onChange={(e) => setCustomDateTime(e.target.value)}
-            />
-          </div>
-          <button type="submit">Update Shipment</button>
-        </form>
-        {updateMsg && <div className={updateMsg.startsWith('Error') ? 'error' : 'success'}>{updateMsg}</div>}
-      </div>
-    </div>
-  );
-}
