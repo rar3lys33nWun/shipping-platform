@@ -1,15 +1,23 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../../lib/supabase';
 
+const STATUS_OPTIONS = [
+  ['label_created', 'Label Created'],
+  ['picked_up', 'Picked Up'],
+  ['in_transit', 'In Transit'],
+  ['out_for_delivery', 'Out for Delivery'],
+  ['delivered', 'Delivered'],
+  ['exception', 'Exception'],
+  ['returned', 'Returned to Sender'],
+];
+
 export default function AdminDashboard() {
-  // Auth State
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [authError, setAuthError] = useState('');
 
-  // Create Shipment State
   const [senderName, setSenderName] = useState('');
   const [recipientName, setRecipientName] = useState('');
   const [recipientAddress, setRecipientAddress] = useState('');
@@ -20,7 +28,6 @@ export default function AdminDashboard() {
   const [uploadingCreate, setUploadingCreate] = useState(false);
   const [createMsg, setCreateMsg] = useState('');
 
-  // Update Shipment State
   const [updateTrackingNum, setUpdateTrackingNum] = useState('');
   const [newStatus, setNewStatus] = useState('in_transit');
   const [locationCityState, setLocationCityState] = useState('');
@@ -47,9 +54,7 @@ export default function AdminDashboard() {
     e.preventDefault();
     setAuthError('');
     const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) {
-      setAuthError(error.message);
-    }
+    if (error) setAuthError(error.message);
   };
 
   const handleLogout = async () => {
@@ -61,10 +66,8 @@ export default function AdminDashboard() {
     return `SHP-${randomDigits}`;
   };
 
-  // Helper to upload image/video to Supabase Storage
   const uploadMediaFile = async (file, trackingNumber) => {
     if (!file) return null;
-
     const fileExt = file.name.split('.').pop();
     const fileName = `${trackingNumber}-${Date.now()}.${fileExt}`;
 
@@ -72,9 +75,7 @@ export default function AdminDashboard() {
       .from('shipment-media')
       .upload(fileName, file);
 
-    if (uploadError) {
-      throw new Error(`Media upload failed: ${uploadError.message}`);
-    }
+    if (uploadError) throw new Error(`Media upload failed: ${uploadError.message}`);
 
     const { data } = supabase.storage
       .from('shipment-media')
@@ -158,9 +159,7 @@ export default function AdminDashboard() {
         .eq('tracking_number', cleanTracking)
         .single();
 
-      if (findError || !shipment) {
-        throw new Error('Tracking number not found.');
-      }
+      if (findError || !shipment) throw new Error('Tracking number not found.');
 
       const mediaUrl = await uploadMediaFile(updateFile, cleanTracking);
 
@@ -169,9 +168,7 @@ export default function AdminDashboard() {
         .update({ status: newStatus })
         .eq('id', shipment.id);
 
-      if (updateError) {
-        throw new Error(`Error updating status: ${updateError.message}`);
-      }
+      if (updateError) throw new Error(`Error updating status: ${updateError.message}`);
 
       const historyPayload = {
         shipment_id: shipment.id,
@@ -189,9 +186,7 @@ export default function AdminDashboard() {
         .from('tracking_history')
         .insert([historyPayload]);
 
-      if (historyError) {
-        throw new Error(`Status updated, but failed to log history: ${historyError.message}`);
-      }
+      if (historyError) throw new Error(`Status updated, but failed to log history: ${historyError.message}`);
 
       setUpdateMsg(`Tracking updated for ${cleanTracking}!`);
       setUpdateTrackingNum('');
@@ -207,9 +202,7 @@ export default function AdminDashboard() {
     }
   };
 
-  if (authLoading) {
-    return <div className="card"><p>Checking admin session...</p></div>;
-  }
+  if (authLoading) return <div className="card"><p>Checking admin session...</p></div>;
 
   if (!session) {
     return (
@@ -218,21 +211,11 @@ export default function AdminDashboard() {
         <form onSubmit={handleLogin}>
           <div className="form-group">
             <label>Admin Email</label>
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
           </div>
           <div className="form-group">
             <label>Password</label>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
+            <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
           </div>
           <button type="submit" style={{ width: '100%' }}>Sign In</button>
         </form>
@@ -245,9 +228,7 @@ export default function AdminDashboard() {
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
         <span>Logged in as <strong>{session.user.email}</strong></span>
-        <button onClick={handleLogout} style={{ backgroundColor: '#475569', padding: '0.5rem 1rem' }}>
-          Sign Out
-        </button>
+        <button onClick={handleLogout} style={{ backgroundColor: '#475569', padding: '0.5rem 1rem' }}>Sign Out</button>
       </div>
 
       <div className="card">
@@ -275,19 +256,11 @@ export default function AdminDashboard() {
           </div>
           <div className="form-group">
             <label>Package Photo or Video Before Shipment (Optional)</label>
-            <input
-              type="file"
-              accept="image/*,video/*"
-              onChange={(e) => setInitialFile(e.target.files[0] || null)}
-            />
+            <input type="file" accept="image/*,video/*" onChange={(e) => setInitialFile(e.target.files ? e.target.files[0] : null)} />
           </div>
           <div className="form-group">
-            <label>Custom Date & Time (Optional — defaults to now)</label>
-            <input
-              type="datetime-local"
-              value={initialDateTime}
-              onChange={(e) => setInitialDateTime(e.target.value)}
-            />
+            <label>Custom Date & Time (Optional)</label>
+            <input type="datetime-local" value={initialDateTime} onChange={(e) => setInitialDateTime(e.target.value)} />
           </div>
           <button type="submit" disabled={uploadingCreate}>
             {uploadingCreate ? 'Uploading & Creating...' : 'Generate Label & Tracking ID'}
@@ -298,3 +271,42 @@ export default function AdminDashboard() {
 
       <div className="card">
         <h2>Post Tracking Update</h2>
+        <form onSubmit={handleUpdateTracking}>
+          <div className="form-group">
+            <label>Tracking Number</label>
+
+            <input placeholder="e.g., SHP-849201" value={updateTrackingNum} onChange={(e) => setUpdateTrackingNum(e.target.value)} required />
+          </div>
+          <div className="form-group">
+            <label>New Status</label>
+            <select value={newStatus} onChange={(e) => setNewStatus(e.target.value)}>
+              {STATUS_OPTIONS.map(([val, label]) => (
+                <option key={val} value={val}>{label}</option>
+              ))}
+            </select>
+          </div>
+          <div className="form-group">
+            <label>Current Location (City, State)</label>
+            <input placeholder="e.g., Abuja, FC" value={locationCityState} onChange={(e) => setLocationCityState(e.target.value)} required />
+          </div>
+          <div className="form-group">
+            <label>Scan Description</label>
+            <input placeholder="e.g., Delivered to recipient at front gate" value={description} onChange={(e) => setDescription(e.target.value)} required />
+          </div>
+          <div className="form-group">
+            <label>Proof Photo or Video (Optional)</label>
+            <input type="file" accept="image/*,video/*" onChange={(e) => setUpdateFile(e.target.files ? e.target.files[0] : null)} />
+          </div>
+          <div className="form-group">
+            <label>Custom Date & Time (Optional)</label>
+            <input type="datetime-local" value={customDateTime} onChange={(e) => setCustomDateTime(e.target.value)} />
+          </div>
+          <button type="submit" disabled={uploadingUpdate}>
+            {uploadingUpdate ? 'Uploading & Updating...' : 'Update Shipment'}
+          </button>
+        </form>
+        {updateMsg && <div className={updateMsg.startsWith('Error') ? 'error' : 'success'}>{updateMsg}</div>}
+      </div>
+    </div>
+  );
+}

@@ -9,6 +9,23 @@ const STEPS = [
   { key: 'delivered', label: 'Delivered' },
 ];
 
+function MediaViewer({ url, altText }) {
+  if (!url) return null;
+  const isVideo = /\.(mp4|webm|ogg|mov)$/i.test(url);
+
+  return (
+    <div className="media-preview">
+      {isVideo ? (
+        <video src={url} controls playsInline />
+      ) : (
+        <a href={url} target="_blank" rel="noopener noreferrer">
+          <img src={url} alt={altText || 'Package media'} />
+        </a>
+      )}
+    </div>
+  );
+}
+
 export default function TrackingPage() {
   const [trackingNumber, setTrackingNumber] = useState('');
   const [shipment, setShipment] = useState(null);
@@ -134,6 +151,13 @@ export default function TrackingPage() {
             </div>
           </div>
 
+          {shipment.media_url && (
+            <div style={{ marginBottom: '1.5rem' }}>
+              <strong>Initial Package Inspection Photo/Video:</strong>
+              <MediaViewer url={shipment.media_url} altText="Initial package media" />
+            </div>
+          )}
+
           <h3>Transit History</h3>
           {history.length === 0 ? (
             <p>No tracking updates recorded yet.</p>
@@ -146,6 +170,7 @@ export default function TrackingPage() {
                   <small style={{ color: '#64748b' }}>
                     {new Date(item.timestamp).toLocaleString()}
                   </small>
+                  <MediaViewer url={item.media_url} altText={`${item.status_update} proof`} />
                 </div>
               ))}
             </div>
