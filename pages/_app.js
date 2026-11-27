@@ -1,5 +1,6 @@
 import '../styles/globals.css';
 import Link from 'next/link';
+import Script from 'next/script';
 
 export default function App({ Component, pageProps }) {
   return (
@@ -21,6 +22,19 @@ export default function App({ Component, pageProps }) {
       <footer className="footer">
         &copy; {new Date().getFullYear()} SwiftPostal Logistics. All rights reserved.
       </footer>
+
+      <Script id="smartsupp-chat" strategy="afterInteractive">
+        {`
+          var _smartsupp = _smartsupp || {};
+          _smartsupp.key = '02f859ca4902c396a0bc2be253d8ac6ea6ede8be';
+          window.smartsupp||(function(d) {
+            var s,c,o=smartsupp=function(){ o._.push(arguments)};o._=[];
+            s=d.getElementsByTagName('script')[0];c=d.createElement('script');
+            c.type='text/javascript';c.charset='utf-8';c.async=true;
+            c.src='https://www.smartsuppchat.com/loader.js?';s.parentNode.insertBefore(c,s);
+          })(document);
+        `}
+      </Script>
     </>
   );
 }
